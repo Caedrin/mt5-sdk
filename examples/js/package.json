@@ -1,0 +1,12 @@
+{
+  "name": "mt-trial-example",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Cross-platform Node.js (koffi) example for MT Trial SDK",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "koffi": "^2.9.0"
+  }
+}

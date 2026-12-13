@@ -1,0 +1,36 @@
+MT SDK License
+
+1. Example Code (MIT License)
+
+Copyright (c) 2026 MT SDK (https://mtsdk.dev)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of the example source files located under the `examples/` directory of this
+repository, to deal in those example files without restriction, including
+without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the example files, subject to the following
+condition:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the example files.
+
+THE EXAMPLE CODE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+2. Prebuilt Native Binaries (Proprietary License)
+
+All prebuilt native libraries distributed through GitHub Releases or mtsdk.dev
+(including `mt_windows_amd64.dll`, `libmt_linux_amd64.so`, and associated C
+header files) are proprietary software. All rights reserved.
+
+- Trial Edition binaries are licensed solely for non-production evaluation and
+  testing.
+- Commercial / production use and order execution require a valid commercial
+  license from https://mtsdk.dev.
+- You may not reverse engineer, decompile, disassemble, modify, or redistribute
+  the prebuilt binaries without prior written permission.

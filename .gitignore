@@ -1,0 +1,12 @@
+lib/*.dll
+lib/*.so
+*.zip
+__pycache__/
+*.pyc
+bin/
+obj/
+target/
+Cargo.lock
+node_modules/
+build/
+.DS_Store
