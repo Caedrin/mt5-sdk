@@ -28,8 +28,8 @@
 - **Real-Time Market Data**: Live tick streaming (`mt_stream_quotes_start`), symbol specifications (`mt_symbols`), and historical OHLCV bars (`mt_history_bars`).
 - **Account & Portfolio State**: Real-time balance, equity, margin, open positions, pending orders, historical deals, and balance operations.
 - **Drop-In Upgrade (Trial → Commercial)**: Trial and Commercial editions share the exact same library filenames (`mt_windows_amd64.dll` / `libmt_linux_amd64.so`) and identical read-only C ABI. Simply overwrite the binary when upgrading—zero code changes required.
-  - **Trial Edition**: Full read-only market data, account, positions, and history (order placement is not included—please purchase a commercial license for trading).
-  - **Commercial Edition**: Adds low-latency market order execution (`mt_place_market_order`) and position closing (`mt_close_position`).
+  - **Trial Edition**: Full market data, account, positions, history, and order placement (`mt_place_market_order`, `mt_close_position`) with Trial limits—see the [mtsdk.dev](https://mtsdk.dev) dashboard for details.
+  - **Commercial Edition**: Unrestricted local low-latency market order execution (`mt_place_market_order`) and position closing (`mt_close_position`).
 
 ---
 

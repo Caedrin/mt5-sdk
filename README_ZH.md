@@ -28,8 +28,8 @@
 - **实时行情与历史数据**：支持实时逐笔报价订阅（`mt_stream_quotes_start`）、全品种规格（`mt_symbols`）与历史 K 线查询（`mt_history_bars`）。
 - **账户与持仓同步**：支持账户余额、净值、保证金、实时持仓、挂单、历史成交与出入金记录查询。
 - **试用版无缝升级正式版**：试用版与正式版库文件名完全一致（`mt_windows_amd64.dll` / `libmt_linux_amd64.so`），只读接口 100% 兼容，升级正式版只需直接覆盖动态库文件，无需改动已有代码。
-  - **试用版（Trial）**：包含完整只读行情、账户、持仓与历史查询功能，不包含交易下单功能，如需下单功能请购买商业授权。
-  - **正式版（Commercial）**：额外提供低延迟市价开仓（`mt_place_market_order`）与平仓（`mt_close_position`）接口。
+  - **试用版（Trial）**：包含完整行情、账户、持仓、历史查询及交易下单功能（`mt_place_market_order`、`mt_close_position`），试用版有下单限制，具体请在 [mtsdk.dev](https://mtsdk.dev) 官网控制台查看。
+  - **正式版（Commercial）**：提供无限制本地低延迟市价开仓（`mt_place_market_order`）与平仓（`mt_close_position`）接口。
 
 ---
 
