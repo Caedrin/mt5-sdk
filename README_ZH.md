@@ -5,7 +5,7 @@
 **直连 MetaTrader 4 & MetaTrader 5 券商节点的原生协议 SDK** —— 无需 `terminal64.exe`、无需 Wine、无需图形桌面。提供统一的 C ABI 动态库（`mt_windows_amd64.dll` / `libmt_linux_amd64.so`），支持 **Python、C#、Rust、C++、Go、Node.js、Java** 直接调用。
 
 - **官网与授权密钥**：[https://mtsdk.dev](https://mtsdk.dev)
-- **下载试用版动态库**：[GitHub Releases (`v1.0.0`)](https://github.com/Caedrin/mt5-sdk/releases)
+- **下载试用版动态库**：[GitHub Releases (`v1.1.0`)](https://github.com/Caedrin/mt5-sdk/releases)
 
 ---
 
@@ -35,7 +35,7 @@
 
 ## 3 分钟快速上手
 
-1. 前往 [Releases](https://github.com/Caedrin/mt5-sdk/releases) 下载 **`mt-sdk-v1.0.0-trial.zip`** 并解压（或将 `lib/` 目录放到 `examples/` 同级）。
+1. 前往 [Releases](https://github.com/Caedrin/mt5-sdk/releases) 下载 **`mt-sdk-v1.1.0-trial.zip`** 并解压（或将 `lib/` 目录放到 `examples/` 同级）。
 2. 前往 [https://mtsdk.dev](https://mtsdk.dev) 获取试用版 API Key。
 3. 打开 `examples/` 下任意语言示例，在顶部填入 `MT_SERVER`、`MT_LOGIN`、`MT_PASSWORD` 和 `MT_API_KEY`（`MT_SYMBOL` 默认为 `"BTCUSD"`）：
 
