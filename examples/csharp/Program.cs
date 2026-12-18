@@ -8,7 +8,8 @@ const string MT_FIXED_ADDR = "";    // Optional fixed node "host:port" (bypasses
 const ulong MT_LOGIN = 0;           // Trading account login ID
 const string MT_PASSWORD = "";      // Trading account password
 const string MT_API_KEY = "";       // Authorization service API key
-const string MT_SYMBOL = "BTCUSD";  // Symbol name for historical bars and live quotes
+const string MT_SYMBOL = "BTCUSD";  // Symbol name for historical bars, live quotes, and optional demo trade
+const bool ENABLE_DEMO_TRADE = false; // Set true ONLY on a demo account to test market open + close (0.01 lot)
 // ========================================================================================
 
 if ((string.IsNullOrWhiteSpace(MT_SERVER) && string.IsNullOrWhiteSpace(MT_FIXED_ADDR))
@@ -20,7 +21,7 @@ if ((string.IsNullOrWhiteSpace(MT_SERVER) && string.IsNullOrWhiteSpace(MT_FIXED_
     return 1;
 }
 
-using var cli = new MtTrialClient();
+using var cli = new MtClient();
 Console.WriteLine($"[1] Version: {cli.Version().GetRawText()}");
 
 if (string.IsNullOrWhiteSpace(MT_FIXED_ADDR))
@@ -79,6 +80,38 @@ try
         {
             cli.SubStop(subId);
         }
+
+        if (ENABLE_DEMO_TRADE)
+        {
+            var opened = cli.PlaceMarketOrder(MT_SYMBOL, "buy", 0.01, "ioc");
+            Console.WriteLine($"[9b] Opened market order: {opened.GetRawText()}");
+            ulong posId = opened.TryGetProperty("position_id", out var pid) ? pid.GetUInt64() : 0;
+            if (posId == 0 && opened.TryGetProperty("broker_order_id", out var oid)) posId = oid.GetUInt64();
+            double entry = opened.TryGetProperty("price", out var pr) ? pr.GetDouble() : 0;
+            if (posId > 0)
+            {
+                if (entry > 0)
+                {
+                    var modPos = cli.ModifyPositionSltp(posId, Math.Round(entry * 0.99, 2), Math.Round(entry * 1.01, 2), MT_SYMBOL);
+                    Console.WriteLine($"[9c] Modified position SL/TP: {modPos.GetRawText()}");
+                }
+                var closed = cli.ClosePosition(posId, MT_SYMBOL, "sell", 0.01, "ioc");
+                Console.WriteLine($"[9d] Closed position: {closed.GetRawText()}");
+                if (entry > 0)
+                {
+                    var pend = cli.PlaceOrder(MT_SYMBOL, "buy_limit", 0.01, Math.Round(entry * 0.95, 2));
+                    Console.WriteLine($"[9e] Placed BuyLimit order: {pend.GetRawText()}");
+                    ulong ordId = pend.TryGetProperty("broker_order_id", out var poid) ? poid.GetUInt64() : 0;
+                    if (ordId > 0)
+                    {
+                        var modOrd = cli.ModifyOrder(ordId, Math.Round(entry * 0.94, 2));
+                        Console.WriteLine($"[9f] Modified pending order: {modOrd.GetRawText()}");
+                        var canceled = cli.CancelOrder(ordId, MT_SYMBOL);
+                        Console.WriteLine($"[9g] Canceled pending order: {canceled.GetRawText()}");
+                    }
+                }
+            }
+        }
     }
 }
 finally
@@ -89,7 +122,7 @@ finally
 
 return 0;
 
-sealed class MtTrialClient : IDisposable
+sealed class MtClient : IDisposable
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void FreeFn(IntPtr ptr);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr NoArgFn();
@@ -112,10 +145,16 @@ sealed class MtTrialClient : IDisposable
     private readonly HandleStrFn _mtStreamQuotesStart;
     private readonly HandleTimeoutFn _mtSubPoll;
     private readonly HandleOnlyFn _mtSubStop;
+    private readonly HandleStrFn _mtPlaceMarketOrder;
+    private readonly HandleStrFn _mtClosePosition;
+    private readonly HandleStrFn _mtPlaceOrder;
+    private readonly HandleStrFn _mtModifyOrder;
+    private readonly HandleStrFn _mtCancelOrder;
+    private readonly HandleStrFn _mtModifyPositionSltp;
 
     private long _handle;
 
-    public MtTrialClient(string? libPath = null)
+    public MtClient(string? libPath = null)
     {
         libPath ??= ResolveLibraryPath();
         _lib = NativeLibrary.Load(libPath);
@@ -133,6 +172,12 @@ sealed class MtTrialClient : IDisposable
         _mtStreamQuotesStart = Load<HandleStrFn>("mt_stream_quotes_start");
         _mtSubPoll = Load<HandleTimeoutFn>("mt_sub_poll");
         _mtSubStop = Load<HandleOnlyFn>("mt_sub_stop");
+        _mtPlaceMarketOrder = Load<HandleStrFn>("mt_place_market_order");
+        _mtClosePosition = Load<HandleStrFn>("mt_close_position");
+        _mtPlaceOrder = Load<HandleStrFn>("mt_place_order");
+        _mtModifyOrder = Load<HandleStrFn>("mt_modify_order");
+        _mtCancelOrder = Load<HandleStrFn>("mt_cancel_order");
+        _mtModifyPositionSltp = Load<HandleStrFn>("mt_modify_position_sltp");
     }
 
     private T Load<T>(string name) where T : Delegate =>
@@ -229,6 +274,24 @@ sealed class MtTrialClient : IDisposable
 
     public JsonElement SubPoll(long subId, int timeoutMs = 2000) => Take(_mtSubPoll(subId, timeoutMs));
     public JsonElement SubStop(long subId) => Take(_mtSubStop(subId));
+
+    public JsonElement PlaceMarketOrder(string symbol, string side, double volume, string filling = "ioc", double sl = 0, double tp = 0, int timeoutMs = 15000) =>
+        CallHandleJson(_mtPlaceMarketOrder, new { symbol, side, volume, filling, sl, tp, timeout_ms = timeoutMs });
+
+    public JsonElement ClosePosition(ulong positionTicket, string symbol, string side, double volume, string filling = "ioc", int timeoutMs = 15000) =>
+        CallHandleJson(_mtClosePosition, new { position_ticket = positionTicket, symbol, side, volume, filling, timeout_ms = timeoutMs });
+
+    public JsonElement PlaceOrder(string symbol, string type, double volume, double price, double stopLimitPrice = 0, double sl = 0, double tp = 0, string filling = "return", string timeInForce = "gtc", long expirationUnix = 0, int timeoutMs = 15000) =>
+        CallHandleJson(_mtPlaceOrder, new { symbol, type, volume, price, stop_limit_price = stopLimitPrice, sl, tp, filling, time_in_force = timeInForce, expiration_unix = expirationUnix, timeout_ms = timeoutMs });
+
+    public JsonElement ModifyOrder(ulong orderTicket, double price = 0, double sl = 0, double tp = 0, string timeInForce = "gtc", long expirationUnix = 0, int timeoutMs = 15000) =>
+        CallHandleJson(_mtModifyOrder, new { order_ticket = orderTicket, price, sl, tp, time_in_force = timeInForce, expiration_unix = expirationUnix, timeout_ms = timeoutMs });
+
+    public JsonElement CancelOrder(ulong orderTicket, string symbol = "", int timeoutMs = 15000) =>
+        CallHandleJson(_mtCancelOrder, new { order_ticket = orderTicket, symbol, timeout_ms = timeoutMs });
+
+    public JsonElement ModifyPositionSltp(ulong positionTicket, double sl, double tp, string symbol = "", int timeoutMs = 15000) =>
+        CallHandleJson(_mtModifyPositionSltp, new { position_ticket = positionTicket, symbol, sl, tp, timeout_ms = timeoutMs });
 
     public void Close()
     {

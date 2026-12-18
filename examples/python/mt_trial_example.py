@@ -15,11 +15,12 @@ MT_FIXED_ADDR = ""    # Optional fixed node "host:port" (bypasses node discovery
 MT_LOGIN = 0          # Trading account login ID (integer)
 MT_PASSWORD = ""      # Trading account password
 MT_API_KEY = ""       # Authorization service API key
-MT_SYMBOL = "BTCUSD"  # Symbol name for historical bars and live quotes (e.g. "BTCUSD")
+MT_SYMBOL = "BTCUSD"  # Symbol name for historical bars, live quotes, and optional demo trade
+ENABLE_DEMO_TRADE = False  # Set True ONLY on a demo account to test market open + close (0.01 lot)
 # ========================================================================================
 
 
-class MTTrialClient:
+class MTClient:
     def __init__(self, lib_path: str | None = None):
         if lib_path is None:
             fname = (
@@ -69,7 +70,20 @@ class MTTrialClient:
             f.argtypes = [c_ll]
             f.restype = c_vp
 
-        for fn in ("mt_symbol", "mt_history_bars", "mt_deals", "mt_history_orders", "mt_stream_quotes_start", "mt_watch_deals_start"):
+        for fn in (
+            "mt_symbol",
+            "mt_history_bars",
+            "mt_deals",
+            "mt_history_orders",
+            "mt_stream_quotes_start",
+            "mt_watch_deals_start",
+            "mt_place_market_order",
+            "mt_close_position",
+            "mt_place_order",
+            "mt_modify_order",
+            "mt_cancel_order",
+            "mt_modify_position_sltp",
+        ):
             f = getattr(self.lib, fn)
             f.argtypes = [c_ll, c_cp]
             f.restype = c_vp
@@ -155,6 +169,77 @@ class MTTrialClient:
     def sub_stop(self, sub_id: int) -> dict:
         return self._take(self.lib.mt_sub_stop(sub_id))
 
+    def place_market_order(self, symbol: str, side: str, volume: float, filling: str = "ioc", sl: float = 0.0, tp: float = 0.0, comment: str = "", timeout_ms: int = 15000) -> dict:
+        req = json.dumps({
+            "symbol": symbol,
+            "side": side,
+            "volume": volume,
+            "filling": filling,
+            "sl": sl,
+            "tp": tp,
+            "client_order_id": comment,
+            "timeout_ms": timeout_ms,
+        }).encode("utf-8")
+        return self._take(self.lib.mt_place_market_order(self.handle, req))
+
+    def close_position(self, position_ticket: int, symbol: str, side: str, volume: float, filling: str = "ioc", timeout_ms: int = 15000) -> dict:
+        req = json.dumps({
+            "position_ticket": position_ticket,
+            "symbol": symbol,
+            "side": side,
+            "volume": volume,
+            "filling": filling,
+            "timeout_ms": timeout_ms,
+        }).encode("utf-8")
+        return self._take(self.lib.mt_close_position(self.handle, req))
+
+    def place_order(self, symbol: str, order_type: str, volume: float, price: float, stop_limit_price: float = 0.0, sl: float = 0.0, tp: float = 0.0, filling: str = "return", time_in_force: str = "gtc", expiration_unix: int = 0, comment: str = "", timeout_ms: int = 15000) -> dict:
+        req = json.dumps({
+            "symbol": symbol,
+            "type": order_type,
+            "volume": volume,
+            "price": price,
+            "stop_limit_price": stop_limit_price,
+            "sl": sl,
+            "tp": tp,
+            "filling": filling,
+            "time_in_force": time_in_force,
+            "expiration_unix": expiration_unix,
+            "client_order_id": comment,
+            "timeout_ms": timeout_ms,
+        }).encode("utf-8")
+        return self._take(self.lib.mt_place_order(self.handle, req))
+
+    def modify_order(self, order_ticket: int, price: float = 0.0, sl: float = 0.0, tp: float = 0.0, time_in_force: str = "gtc", expiration_unix: int = 0, timeout_ms: int = 15000) -> dict:
+        req = json.dumps({
+            "order_ticket": order_ticket,
+            "price": price,
+            "sl": sl,
+            "tp": tp,
+            "time_in_force": time_in_force,
+            "expiration_unix": expiration_unix,
+            "timeout_ms": timeout_ms,
+        }).encode("utf-8")
+        return self._take(self.lib.mt_modify_order(self.handle, req))
+
+    def cancel_order(self, order_ticket: int, symbol: str = "", timeout_ms: int = 15000) -> dict:
+        req = json.dumps({
+            "order_ticket": order_ticket,
+            "symbol": symbol,
+            "timeout_ms": timeout_ms,
+        }).encode("utf-8")
+        return self._take(self.lib.mt_cancel_order(self.handle, req))
+
+    def modify_position_sltp(self, position_ticket: int, sl: float, tp: float, symbol: str = "", timeout_ms: int = 15000) -> dict:
+        req = json.dumps({
+            "position_ticket": position_ticket,
+            "symbol": symbol,
+            "sl": sl,
+            "tp": tp,
+            "timeout_ms": timeout_ms,
+        }).encode("utf-8")
+        return self._take(self.lib.mt_modify_position_sltp(self.handle, req))
+
     def close(self) -> None:
         if self.handle is not None:
             try:
@@ -169,7 +254,7 @@ def main() -> None:
             "Please fill in MT_SERVER (or MT_FIXED_ADDR), MT_LOGIN, MT_PASSWORD, and MT_API_KEY at the top of this script."
         )
 
-    cli = MTTrialClient()
+    cli = MTClient()
     print("[1] Version:", cli.version())
 
     if not MT_FIXED_ADDR:
@@ -222,6 +307,27 @@ def main() -> None:
                             break
             finally:
                 cli.sub_stop(sub_id)
+
+            if ENABLE_DEMO_TRADE:
+                opened = cli.place_market_order(MT_SYMBOL, "buy", 0.01, filling="ioc")
+                print("[9b] Opened market order:", opened)
+                pos_id = int(opened.get("position_id") or opened.get("broker_order_id") or 0)
+                if pos_id > 0:
+                    entry = float(opened.get("price") or 0)
+                    if entry > 0:
+                        mod_pos = cli.modify_position_sltp(pos_id, round(entry * 0.99, 2), round(entry * 1.01, 2), MT_SYMBOL)
+                        print("[9c] Modified position SL/TP:", mod_pos)
+                    closed = cli.close_position(pos_id, MT_SYMBOL, "sell", 0.01, filling="ioc")
+                    print("[9d] Closed position:", closed)
+                    if entry > 0:
+                        pend = cli.place_order(MT_SYMBOL, "buy_limit", 0.01, round(entry * 0.95, 2))
+                        print("[9e] Placed BuyLimit order:", pend)
+                        ord_id = int(pend.get("broker_order_id") or 0)
+                        if ord_id > 0:
+                            mod_ord = cli.modify_order(ord_id, price=round(entry * 0.94, 2))
+                            print("[9f] Modified pending order:", mod_ord)
+                            canceled = cli.cancel_order(ord_id, MT_SYMBOL)
+                            print("[9g] Canceled pending order:", canceled)
     finally:
         cli.close()
         print("[10] Closed cleanly.")

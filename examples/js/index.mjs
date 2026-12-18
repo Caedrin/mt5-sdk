@@ -9,7 +9,8 @@ const MT_FIXED_ADDR = "";    // Optional fixed node "host:port" (bypasses node d
 const MT_LOGIN = 0;          // Trading account login ID
 const MT_PASSWORD = "";      // Trading account password
 const MT_API_KEY = "";       // Authorization service API key
-const MT_SYMBOL = "BTCUSD";  // Symbol name for historical bars and live quotes
+const MT_SYMBOL = "BTCUSD";  // Symbol name for historical bars, live quotes, and optional demo trade
+const ENABLE_DEMO_TRADE = false; // Set true ONLY on a demo account to test market open + close (0.01 lot)
 // ========================================================================================
 
 function resolveLibraryPath() {
@@ -43,6 +44,12 @@ class MtTrialClient {
     this.mt_stream_quotes_start = this.lib.func("void *mt_stream_quotes_start(int64 handle, const char *req)");
     this.mt_sub_poll = this.lib.func("void *mt_sub_poll(int64 subId, int timeoutMs)");
     this.mt_sub_stop = this.lib.func("void *mt_sub_stop(int64 subId)");
+    this.mt_place_market_order = this.lib.func("void *mt_place_market_order(int64 handle, const char *req)");
+    this.mt_close_position = this.lib.func("void *mt_close_position(int64 handle, const char *req)");
+    this.mt_place_order = this.lib.func("void *mt_place_order(int64 handle, const char *req)");
+    this.mt_modify_order = this.lib.func("void *mt_modify_order(int64 handle, const char *req)");
+    this.mt_cancel_order = this.lib.func("void *mt_cancel_order(int64 handle, const char *req)");
+    this.mt_modify_position_sltp = this.lib.func("void *mt_modify_position_sltp(int64 handle, const char *req)");
     this.handle = 0n;
   }
 
@@ -113,6 +120,54 @@ class MtTrialClient {
     return this._take(this.mt_sub_stop(subId));
   }
 
+  placeMarketOrder(symbol, side, volume, filling = "ioc", sl = 0, tp = 0, timeoutMs = 15000) {
+    return this._take(
+      this.mt_place_market_order(
+        this.handle,
+        JSON.stringify({ symbol, side, volume, filling, sl, tp, timeout_ms: timeoutMs })
+      )
+    );
+  }
+
+  closePosition(positionTicket, symbol, side, volume, filling = "ioc", timeoutMs = 15000) {
+    return this._take(
+      this.mt_close_position(
+        this.handle,
+        JSON.stringify({ position_ticket: positionTicket, symbol, side, volume, filling, timeout_ms: timeoutMs })
+      )
+    );
+  }
+
+  placeOrder(symbol, type, volume, price, opts = {}) {
+    return this._take(
+      this.mt_place_order(
+        this.handle,
+        JSON.stringify({ symbol, type, volume, price, filling: "return", timeout_ms: 15000, ...opts })
+      )
+    );
+  }
+
+  modifyOrder(orderTicket, opts = {}) {
+    return this._take(
+      this.mt_modify_order(this.handle, JSON.stringify({ order_ticket: orderTicket, timeout_ms: 15000, ...opts }))
+    );
+  }
+
+  cancelOrder(orderTicket, symbol = "", timeoutMs = 15000) {
+    return this._take(
+      this.mt_cancel_order(this.handle, JSON.stringify({ order_ticket: orderTicket, symbol, timeout_ms: timeoutMs }))
+    );
+  }
+
+  modifyPositionSLTP(positionTicket, sl, tp, symbol = "", timeoutMs = 15000) {
+    return this._take(
+      this.mt_modify_position_sltp(
+        this.handle,
+        JSON.stringify({ position_ticket: positionTicket, symbol, sl, tp, timeout_ms: timeoutMs })
+      )
+    );
+  }
+
   close() {
     if (this.handle !== 0n) {
       const h = this.handle;
@@ -174,6 +229,28 @@ function main() {
         }
       } finally {
         cli.subStop(subId);
+      }
+
+      if (ENABLE_DEMO_TRADE) {
+        const opened = cli.placeMarketOrder(MT_SYMBOL, "buy", 0.01, "ioc");
+        console.log("[9b] Opened market order:", opened);
+        const posId = opened.position_id || opened.broker_order_id;
+        if (posId) {
+          const entry = Number(opened.price || 0);
+          if (entry > 0) {
+            console.log("[9c] Modified position SL/TP:", cli.modifyPositionSLTP(posId, +(entry * 0.99).toFixed(2), +(entry * 1.01).toFixed(2), MT_SYMBOL));
+          }
+          const closed = cli.closePosition(posId, MT_SYMBOL, "sell", 0.01, "ioc");
+          console.log("[9d] Closed position:", closed);
+          if (entry > 0) {
+            const pend = cli.placeOrder(MT_SYMBOL, "buy_limit", 0.01, +(entry * 0.95).toFixed(2));
+            console.log("[9e] Placed BuyLimit order:", pend);
+            if (pend.broker_order_id) {
+              console.log("[9f] Modified pending order:", cli.modifyOrder(pend.broker_order_id, { price: +(entry * 0.94).toFixed(2) }));
+              console.log("[9g] Canceled pending order:", cli.cancelOrder(pend.broker_order_id, MT_SYMBOL));
+            }
+          }
+        }
       }
     }
   } finally {

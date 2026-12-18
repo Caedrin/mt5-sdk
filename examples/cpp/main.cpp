@@ -19,7 +19,8 @@ static const std::string MT_FIXED_ADDR = "";    // Optional fixed node "host:por
 static const uint64_t MT_LOGIN = 0;             // Trading account login ID
 static const std::string MT_PASSWORD = "";      // Trading account password
 static const std::string MT_API_KEY = "";       // Authorization service API key
-static const std::string MT_SYMBOL = "BTCUSD";  // Symbol name for historical bars and live quotes
+static const std::string MT_SYMBOL = "BTCUSD";  // Symbol name for historical bars, live quotes, and optional demo trade
+static const bool ENABLE_DEMO_TRADE = false;    // Set true ONLY on a demo account to test market open + close (0.01 lot)
 // ========================================================================================
 
 namespace fs = std::filesystem;
@@ -89,6 +90,12 @@ public:
         mt_stream_quotes_start_ = load<HandleStrFn>("mt_stream_quotes_start");
         mt_sub_poll_ = load<HandleTimeoutFn>("mt_sub_poll");
         mt_sub_stop_ = load<HandleOnlyFn>("mt_sub_stop");
+        mt_place_market_order_ = load<HandleStrFn>("mt_place_market_order");
+        mt_close_position_ = load<HandleStrFn>("mt_close_position");
+        mt_place_order_ = load<HandleStrFn>("mt_place_order");
+        mt_modify_order_ = load<HandleStrFn>("mt_modify_order");
+        mt_cancel_order_ = load<HandleStrFn>("mt_cancel_order");
+        mt_modify_position_sltp_ = load<HandleStrFn>("mt_modify_position_sltp");
     }
 
     ~MtTrialClient() {
@@ -136,6 +143,54 @@ public:
     std::string sub_poll(long long sub_id, int timeout_ms = 2000) const { return take(mt_sub_poll_(sub_id, timeout_ms)); }
     std::string sub_stop(long long sub_id) const { return take(mt_sub_stop_(sub_id)); }
 
+    std::string place_market_order(const std::string& symbol, const std::string& side, double volume, const std::string& filling = "ioc") const {
+        std::string req = "{\"symbol\":\"" + json_escape(symbol) +
+                          "\",\"side\":\"" + json_escape(side) +
+                          "\",\"volume\":" + std::to_string(volume) +
+                          ",\"filling\":\"" + json_escape(filling) + "\",\"timeout_ms\":15000}";
+        return take(mt_place_market_order_(handle_, req.c_str()));
+    }
+
+    std::string close_position(int64_t ticket, const std::string& symbol, const std::string& side, double volume, const std::string& filling = "ioc") const {
+        std::string req = "{\"position_ticket\":" + std::to_string(ticket) +
+                          ",\"symbol\":\"" + json_escape(symbol) +
+                          "\",\"side\":\"" + json_escape(side) +
+                          "\",\"volume\":" + std::to_string(volume) +
+                          ",\"filling\":\"" + json_escape(filling) + "\",\"timeout_ms\":15000}";
+        return take(mt_close_position_(handle_, req.c_str()));
+    }
+
+    std::string place_order(const std::string& symbol, const std::string& type, double volume, double price, const std::string& filling = "return") const {
+        std::string req = "{\"symbol\":\"" + json_escape(symbol) +
+                          "\",\"type\":\"" + json_escape(type) +
+                          "\",\"volume\":" + std::to_string(volume) +
+                          ",\"price\":" + std::to_string(price) +
+                          ",\"filling\":\"" + json_escape(filling) + "\",\"timeout_ms\":15000}";
+        return take(mt_place_order_(handle_, req.c_str()));
+    }
+
+    std::string modify_order(int64_t ticket, double price, double sl = 0.0, double tp = 0.0) const {
+        std::string req = "{\"order_ticket\":" + std::to_string(ticket) +
+                          ",\"price\":" + std::to_string(price) +
+                          ",\"sl\":" + std::to_string(sl) +
+                          ",\"tp\":" + std::to_string(tp) + ",\"timeout_ms\":15000}";
+        return take(mt_modify_order_(handle_, req.c_str()));
+    }
+
+    std::string cancel_order(int64_t ticket, const std::string& symbol = "") const {
+        std::string req = "{\"order_ticket\":" + std::to_string(ticket) +
+                          ",\"symbol\":\"" + json_escape(symbol) + "\",\"timeout_ms\":15000}";
+        return take(mt_cancel_order_(handle_, req.c_str()));
+    }
+
+    std::string modify_position_sltp(int64_t ticket, double sl, double tp, const std::string& symbol = "") const {
+        std::string req = "{\"position_ticket\":" + std::to_string(ticket) +
+                          ",\"symbol\":\"" + json_escape(symbol) +
+                          "\",\"sl\":" + std::to_string(sl) +
+                          ",\"tp\":" + std::to_string(tp) + ",\"timeout_ms\":15000}";
+        return take(mt_modify_position_sltp_(handle_, req.c_str()));
+    }
+
     void close() {
         if (handle_ != 0) {
             long long h = handle_;
@@ -181,6 +236,12 @@ private:
     HandleStrFn mt_stream_quotes_start_ = nullptr;
     HandleTimeoutFn mt_sub_poll_ = nullptr;
     HandleOnlyFn mt_sub_stop_ = nullptr;
+    HandleStrFn mt_place_market_order_ = nullptr;
+    HandleStrFn mt_close_position_ = nullptr;
+    HandleStrFn mt_place_order_ = nullptr;
+    HandleStrFn mt_modify_order_ = nullptr;
+    HandleStrFn mt_cancel_order_ = nullptr;
+    HandleStrFn mt_modify_position_sltp_ = nullptr;
 };
 
 int main() {
@@ -226,6 +287,17 @@ int main() {
                 }
             }
             cli.sub_stop(sub_id);
+
+            if (ENABLE_DEMO_TRADE) {
+                auto opened = cli.place_market_order(MT_SYMBOL, "buy", 0.01, "ioc");
+                std::cout << "[9b] Opened market order: " << opened << "\n";
+                int64_t pos_id = extract_i64(opened, "position_id");
+                if (pos_id == 0) pos_id = extract_i64(opened, "broker_order_id");
+                if (pos_id > 0) {
+                    auto closed = cli.close_position(pos_id, MT_SYMBOL, "sell", 0.01, "ioc");
+                    std::cout << "[9c] Closed position: " << closed << "\n";
+                }
+            }
         }
 
         cli.close();

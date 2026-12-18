@@ -8,7 +8,8 @@ const MT_FIXED_ADDR: &str = "";    // Optional fixed node "host:port" (bypasses 
 const MT_LOGIN: u64 = 0;           // Trading account login ID
 const MT_PASSWORD: &str = "";      // Trading account password
 const MT_API_KEY: &str = "";       // Authorization service API key
-const MT_SYMBOL: &str = "BTCUSD";  // Symbol name for historical bars and live quotes
+const MT_SYMBOL: &str = "BTCUSD";  // Symbol name for historical bars, live quotes, and optional demo trade
+const ENABLE_DEMO_TRADE: bool = false; // Set true ONLY on a demo account to test market open + close (0.01 lot)
 // ========================================================================================
 
 type FreeFn = unsafe extern "C" fn(*mut c_char);
@@ -107,6 +108,12 @@ struct MtTrialClient {
     mt_stream_quotes_start: HandleStrFn,
     mt_sub_poll: HandleTimeoutFn,
     mt_sub_stop: HandleOnlyFn,
+    mt_place_market_order: HandleStrFn,
+    mt_close_position: HandleStrFn,
+    mt_place_order: HandleStrFn,
+    mt_modify_order: HandleStrFn,
+    mt_cancel_order: HandleStrFn,
+    mt_modify_position_sltp: HandleStrFn,
     handle: i64,
 }
 
@@ -132,6 +139,12 @@ impl MtTrialClient {
                 mt_stream_quotes_start: lib.symbol("mt_stream_quotes_start")?,
                 mt_sub_poll: lib.symbol("mt_sub_poll")?,
                 mt_sub_stop: lib.symbol("mt_sub_stop")?,
+                mt_place_market_order: lib.symbol("mt_place_market_order")?,
+                mt_close_position: lib.symbol("mt_close_position")?,
+                mt_place_order: lib.symbol("mt_place_order")?,
+                mt_modify_order: lib.symbol("mt_modify_order")?,
+                mt_cancel_order: lib.symbol("mt_cancel_order")?,
+                mt_modify_position_sltp: lib.symbol("mt_modify_position_sltp")?,
                 _lib: lib,
                 handle: 0,
             })
@@ -217,6 +230,79 @@ impl MtTrialClient {
 
     fn sub_stop(&self, sub_id: i64) -> Result<String, String> {
         self.take(unsafe { (self.mt_sub_stop)(sub_id) })
+    }
+
+    fn place_market_order(&self, symbol: &str, side: &str, volume: f64, filling: &str) -> Result<String, String> {
+        let req = CString::new(format!(
+            r#"{{"symbol":"{}","side":"{}","volume":{},"filling":"{}","timeout_ms":15000}}"#,
+            json_escape(symbol),
+            json_escape(side),
+            volume,
+            json_escape(filling)
+        ))
+        .map_err(|e| e.to_string())?;
+        self.take(unsafe { (self.mt_place_market_order)(self.handle, req.as_ptr()) })
+    }
+
+    fn close_position(&self, ticket: i64, symbol: &str, side: &str, volume: f64, filling: &str) -> Result<String, String> {
+        let req = CString::new(format!(
+            r#"{{"position_ticket":{},"symbol":"{}","side":"{}","volume":{},"filling":"{}","timeout_ms":15000}}"#,
+            ticket,
+            json_escape(symbol),
+            json_escape(side),
+            volume,
+            json_escape(filling)
+        ))
+        .map_err(|e| e.to_string())?;
+        self.take(unsafe { (self.mt_close_position)(self.handle, req.as_ptr()) })
+    }
+
+    #[allow(dead_code)]
+    fn place_order(&self, symbol: &str, order_type: &str, volume: f64, price: f64, filling: &str) -> Result<String, String> {
+        let req = CString::new(format!(
+            r#"{{"symbol":"{}","type":"{}","volume":{},"price":{},"filling":"{}","timeout_ms":15000}}"#,
+            json_escape(symbol),
+            json_escape(order_type),
+            volume,
+            price,
+            json_escape(filling)
+        ))
+        .map_err(|e| e.to_string())?;
+        self.take(unsafe { (self.mt_place_order)(self.handle, req.as_ptr()) })
+    }
+
+    #[allow(dead_code)]
+    fn modify_order(&self, ticket: i64, price: f64, sl: f64, tp: f64) -> Result<String, String> {
+        let req = CString::new(format!(
+            r#"{{"order_ticket":{},"price":{},"sl":{},"tp":{},"timeout_ms":15000}}"#,
+            ticket, price, sl, tp
+        ))
+        .map_err(|e| e.to_string())?;
+        self.take(unsafe { (self.mt_modify_order)(self.handle, req.as_ptr()) })
+    }
+
+    #[allow(dead_code)]
+    fn cancel_order(&self, ticket: i64, symbol: &str) -> Result<String, String> {
+        let req = CString::new(format!(
+            r#"{{"order_ticket":{},"symbol":"{}","timeout_ms":15000}}"#,
+            ticket,
+            json_escape(symbol)
+        ))
+        .map_err(|e| e.to_string())?;
+        self.take(unsafe { (self.mt_cancel_order)(self.handle, req.as_ptr()) })
+    }
+
+    #[allow(dead_code)]
+    fn modify_position_sltp(&self, ticket: i64, sl: f64, tp: f64, symbol: &str) -> Result<String, String> {
+        let req = CString::new(format!(
+            r#"{{"position_ticket":{},"symbol":"{}","sl":{},"tp":{},"timeout_ms":15000}}"#,
+            ticket,
+            json_escape(symbol),
+            sl,
+            tp
+        ))
+        .map_err(|e| e.to_string())?;
+        self.take(unsafe { (self.mt_modify_position_sltp)(self.handle, req.as_ptr()) })
     }
 
     fn close(&mut self) {
@@ -331,6 +417,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         let _ = cli.sub_stop(sub_id);
+
+        if ENABLE_DEMO_TRADE {
+            let opened = cli.place_market_order(MT_SYMBOL, "buy", 0.01, "ioc")?;
+            println!("[9b] Opened market order: {}", opened);
+            let pos_id = extract_i64_field(&opened, "position_id")
+                .filter(|&v| v > 0)
+                .or_else(|| extract_i64_field(&opened, "broker_order_id"))
+                .unwrap_or(0);
+            if pos_id > 0 {
+                let closed = cli.close_position(pos_id, MT_SYMBOL, "sell", 0.01, "ioc")?;
+                println!("[9c] Closed position: {}", closed);
+            }
+        }
     }
 
     cli.close();

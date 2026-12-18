@@ -16,8 +16,9 @@ const (
 	MT_FIXED_ADDR = ""       // Optional fixed node "host:port" (bypasses node discovery)
 	MT_LOGIN      = uint64(0) // Trading account login ID
 	MT_PASSWORD   = ""       // Trading account password
-	MT_API_KEY    = ""       // Authorization service API key
-	MT_SYMBOL     = "BTCUSD" // Symbol name for historical bars and live quotes
+	MT_API_KEY        = ""       // Authorization service API key
+	MT_SYMBOL         = "BTCUSD" // Symbol name for historical bars, live quotes, and optional demo trade
+	ENABLE_DEMO_TRADE = false    // Set true ONLY on a demo account to test market open + close (0.01 lot)
 )
 
 // ========================================================================================
@@ -212,6 +213,89 @@ func main() {
 				}
 			}
 			_, _ = unwrap(lib.callHandle("mt_sub_stop", sub.SubID))
+		}
+
+		if ENABLE_DEMO_TRADE {
+			openedRaw, err := unwrap(lib.callHandleStr("mt_place_market_order", created.Handle, mustJSON(map[string]any{
+				"symbol":     MT_SYMBOL,
+				"side":       "buy",
+				"volume":     0.01,
+				"filling":    "ioc",
+				"timeout_ms": 15000,
+			})))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "mt_place_market_order:", err)
+			} else {
+				fmt.Println("[9b] Opened market order:", string(openedRaw))
+				var ord struct {
+					PositionID    uint64  `json:"position_id"`
+					BrokerOrderID uint64  `json:"broker_order_id"`
+					Price         float64 `json:"price"`
+				}
+				_ = json.Unmarshal(openedRaw, &ord)
+				posID := ord.PositionID
+				if posID == 0 {
+					posID = ord.BrokerOrderID
+				}
+				if posID > 0 {
+					if ord.Price > 0 {
+						if modRaw, err := unwrap(lib.callHandleStr("mt_modify_position_sltp", created.Handle, mustJSON(map[string]any{
+							"position_ticket": posID,
+							"symbol":          MT_SYMBOL,
+							"sl":              float64(int(ord.Price*0.99*100)) / 100,
+							"tp":              float64(int(ord.Price*1.01*100)) / 100,
+							"timeout_ms":      15000,
+						}))); err == nil {
+							fmt.Println("[9c] Modified position SL/TP:", string(modRaw))
+						}
+					}
+					closedRaw, err := unwrap(lib.callHandleStr("mt_close_position", created.Handle, mustJSON(map[string]any{
+						"position_ticket": posID,
+						"symbol":          MT_SYMBOL,
+						"side":            "sell",
+						"volume":          0.01,
+						"filling":         "ioc",
+						"timeout_ms":      15000,
+					})))
+					if err != nil {
+						fmt.Fprintln(os.Stderr, "mt_close_position:", err)
+					} else {
+						fmt.Println("[9d] Closed position:", string(closedRaw))
+					}
+					if ord.Price > 0 {
+						if pendRaw, err := unwrap(lib.callHandleStr("mt_place_order", created.Handle, mustJSON(map[string]any{
+							"symbol":     MT_SYMBOL,
+							"type":       "buy_limit",
+							"volume":     0.01,
+							"price":      float64(int(ord.Price*0.95*100)) / 100,
+							"filling":    "return",
+							"timeout_ms": 15000,
+						}))); err == nil {
+							fmt.Println("[9e] Placed BuyLimit order:", string(pendRaw))
+							var pend struct {
+								BrokerOrderID uint64 `json:"broker_order_id"`
+							}
+							_ = json.Unmarshal(pendRaw, &pend)
+							if pend.BrokerOrderID > 0 {
+								if modOrd, err := unwrap(lib.callHandleStr("mt_modify_order", created.Handle, mustJSON(map[string]any{
+									"order_ticket": pend.BrokerOrderID,
+									"price":        float64(int(ord.Price*0.94*100)) / 100,
+									"timeout_ms":   15000,
+								}))); err == nil {
+									fmt.Println("[9f] Modified pending order:", string(modOrd))
+								}
+								if cancelRaw, err := unwrap(lib.callHandleStr("mt_cancel_order", created.Handle, mustJSON(map[string]any{
+									"order_ticket": pend.BrokerOrderID,
+									"symbol":       MT_SYMBOL,
+									"timeout_ms":   15000,
+								}))); err == nil {
+									fmt.Println("[9g] Canceled pending order:", string(cancelRaw))
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 }
